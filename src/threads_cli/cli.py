@@ -28,8 +28,8 @@ app = typer.Typer(
 )
 
 PROFILE_FIELDS = ["id", "username", "name", "biography", "profile_pic_url", "follower_count", "following_count", "is_verified", "is_private", "url", "fetched_at"]
-POST_FIELDS = ["id", "shortcode", "text", "media_type", "permalink", "username", "timestamp", "like_count", "reply_count", "repost_count", "quote_count", "is_reply", "is_quote_post", "has_media"]
-REPLY_FIELDS = ["id", "parent_id", "root_id", "shortcode", "text", "username", "permalink", "timestamp", "like_count", "reply_count"]
+POST_FIELDS = ["id", "shortcode", "text", "media_type", "permalink", "username", "timestamp", "like_count", "reply_count", "repost_count", "quote_count", "is_reply", "reply_to_id", "reply_to_author_id", "reply_to_username", "reply_level", "root_post_author_id", "root_post_author_username", "is_quote_post", "has_media"]
+REPLY_FIELDS = ["id", "parent_id", "root_id", "shortcode", "text", "username", "permalink", "timestamp", "like_count", "reply_count", "reply_level", "reply_to_author_id", "reply_to_author_username", "root_post_author_id", "root_post_author_username"]
 SEARCH_FIELDS = ["id", "query", "username", "text", "permalink", "timestamp", "media_type", "is_reply"]
 
 
@@ -74,7 +74,13 @@ def _emit(ctx: typer.Context, rows, default_fields=None, fmt: str | None = None)
         no_header=bool(c.get("no_header")),
         template=c.get("template"),
     )
-    if text:
+    if not text:
+        return
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        buffer.write(text.encode("utf-8") + b"\n")
+        buffer.flush()
+    else:
         typer.echo(text)
 
 
@@ -123,6 +129,21 @@ def _limit(ctx: typer.Context, rows, limit: int | None = None):
     return rows[:n] if n else rows
 
 
+def _reply_context_rows(client: Client, posts) -> list[dict]:
+    rows = []
+    for post in posts:
+        data = post.to_dict()
+        parent_id = data.get("reply_to_id")
+        data["context_post"] = None
+        if parent_id:
+            try:
+                data["context_post"] = client.post(parent_id).to_dict()
+            except ThreadsError as e:
+                data["context_error"] = str(e)
+        rows.append(data)
+    return rows
+
+
 # ── profile / feed ─────────────────────────────────────────
 
 
@@ -133,15 +154,33 @@ def profile(
     target: str = typer.Argument(..., help="handle, @handle or profile URL"),
     posts: bool = typer.Option(False, "--posts", help="stream recent posts instead"),
     replies: bool = typer.Option(False, "--replies", help="stream the profile replies feed"),
+    activity: bool = typer.Option(False, "--activity", help="stream posts and replies together"),
+    context: bool = typer.Option(False, "--context", help="with --replies, fetch each parent post"),
     limit: int | None = typer.Option(None, "-n", "--limit", help="max rows"),
     out: str | None = typer.Option(None, "-o", "--output", help="output format"),
 ):
     client = _client(ctx)
     if out:
         ctx.obj["output"] = out
+    if activity:
+        rows = []
+        for kind, items in (
+            ("post", client.profile_posts(target, replies_only=False)),
+            ("reply", client.profile_posts(target, replies_only=True)),
+        ):
+            for item in items:
+                data = item.to_dict()
+                data["activity_type"] = kind
+                rows.append(data)
+        rows.sort(key=lambda row: row.get("timestamp") or "", reverse=True)
+        _emit(ctx, _limit(ctx, rows, limit), POST_FIELDS + ["activity_type"])
+        return
     if posts or replies:
-        rows = client.profile_posts(target, limit=0, replies_only=replies)
-        _emit(ctx, (p.to_dict() for p in _limit(ctx, rows, limit)), POST_FIELDS)
+        rows = list(_limit(ctx, client.profile_posts(target, limit=0, replies_only=replies), limit))
+        if context and replies:
+            _emit(ctx, _reply_context_rows(client, rows), POST_FIELDS + ["context_post", "context_error"])
+        else:
+            _emit(ctx, (p.to_dict() for p in rows), POST_FIELDS)
         return
     _emit(ctx, client.profile(target).to_dict(), PROFILE_FIELDS)
 
@@ -171,6 +210,7 @@ def post(
     ctx: typer.Context,
     target: str = typer.Argument(..., help="post URL or handle/shortcode"),
     replies: bool = typer.Option(False, "--replies", help="stream replies instead of the post"),
+    conversation: bool = typer.Option(False, "--conversation", help="emit the post plus a nested reply tree"),
     raw: bool = typer.Option(False, "--raw", help="dump the raw upstream HTML"),
     limit: int | None = typer.Option(None, "-n", "--limit", help="max replies"),
     out: str | None = typer.Option(None, "-o", "--output", help="output format"),
@@ -179,7 +219,17 @@ def post(
     if out:
         ctx.obj["output"] = out
     if raw:
-        typer.echo(client.post_raw(target).decode("utf-8", errors="replace"))
+        body = client.post_raw(target)
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is not None:
+            buffer.write(body + b"\n")
+            buffer.flush()
+        else:
+            typer.echo(body.decode("utf-8", errors="replace"))
+        return
+    if conversation:
+        n = limit if limit is not None else (ctx.obj or {}).get("limit")
+        _emit(ctx, client.post_conversation(target, limit=n or 0))
         return
     if replies:
         rows = client.post_replies(target)
@@ -328,6 +378,38 @@ def db_query(
 
 
 # ── meta commands ──────────────────────────────────────────
+
+
+@app.command()
+def capabilities(
+    ctx: typer.Context,
+    out: str | None = typer.Option(None, "-o", "--output", help="output format"),
+):
+    """Describe the anonymous read capabilities available to agents."""
+    if out:
+        ctx.obj["output"] = out
+    _emit(
+        ctx,
+        {
+            "name": "threads-cli",
+            "version": __version__,
+            "access_mode": "anonymous",
+            "core_capabilities": {
+                "user_posts": "threads profile TARGET --posts",
+                "user_replies": "threads profile TARGET --replies",
+                "user_activity": "threads profile TARGET --activity",
+                "reply_context": "threads profile TARGET --replies --context",
+                "post_conversation": "threads post TARGET --conversation",
+                "post_replies": "threads post TARGET --replies",
+                "search": "threads search QUERY",
+            },
+            "data_notes": [
+                "Replies keep parent_id/root_id and reply context fields.",
+                "post --conversation reports coverage as partial when the source reply count exceeds fetched replies.",
+                "profile --replies --context attaches the parent post for each reply.",
+            ],
+        },
+    )
 
 
 @app.command()

@@ -32,6 +32,7 @@ from .models import (
     Profile,
     Reply,
     SearchResult,
+    build_conversation,
     reply_from_post,
 )
 
@@ -282,14 +283,31 @@ class Client:
             raise NotFoundError(f"post not found: {target}")
         return main
 
-    def post_replies(self, target: str, limit: int = 0) -> list[Reply]:
+    def _post_page(self, target: str) -> tuple[str, Post, list[Post]]:
         url = self._post_url_or_error(target)
         page = self.get_html(url)
         main, replies = ssr.parse_post_page(page)
         if main is None:
             raise NotFoundError(f"post not found: {target}")
-        out = [reply_from_post(r, main.id, main.id) for r in replies]
+        return url, main, replies
+
+    def post_replies(self, target: str, limit: int = 0) -> list[Reply]:
+        _, main, replies = self._post_page(target)
+        out = []
+        for reply in replies:
+            parent_id = reply.reply_to_id or main.id
+            out.append(reply_from_post(reply, parent_id, main.id))
         return out[:limit] if limit > 0 else out
+
+    def post_conversation(self, target: str, limit: int = 0) -> dict[str, Any]:
+        _, main, replies = self._post_page(target)
+        reply_objs = []
+        for reply in replies:
+            parent_id = reply.reply_to_id or main.id
+            reply_objs.append(reply_from_post(reply, parent_id, main.id))
+        if limit > 0:
+            reply_objs = reply_objs[:limit]
+        return build_conversation(main, reply_objs)
 
     def post_raw(self, target: str) -> bytes:
         url = self._post_url_or_error(target)

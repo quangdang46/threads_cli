@@ -44,7 +44,11 @@ CREATE TABLE IF NOT EXISTS posts (
     is_reply INTEGER,
     quoted_post_id TEXT,
     reply_to_id TEXT,
+    reply_to_author_id TEXT,
     reply_to_username TEXT,
+    reply_level INTEGER,
+    root_post_author_id TEXT,
+    root_post_author_username TEXT,
     user_verified INTEGER,
     has_media INTEGER,
     fetched_at TEXT
@@ -66,6 +70,11 @@ CREATE TABLE IF NOT EXISTS replies (
     media_type TEXT,
     media_urls TEXT,
     is_reply INTEGER,
+    reply_level INTEGER,
+    reply_to_author_id TEXT,
+    reply_to_author_username TEXT,
+    root_post_author_id TEXT,
+    root_post_author_username TEXT,
     fetched_at TEXT
 );
 """
@@ -79,12 +88,16 @@ POST_COLS = [
     "id", "shortcode", "text", "media_type", "media_urls", "links", "permalink",
     "username", "user_id", "user_verified", "timestamp", "like_count", "reply_count",
     "repost_count", "quote_count", "reshare_count", "is_quote_post", "is_reply",
-    "quoted_post_id", "reply_to_id", "reply_to_username", "has_media", "fetched_at",
+    "quoted_post_id", "reply_to_id", "reply_to_author_id", "reply_to_username",
+    "reply_level", "root_post_author_id", "root_post_author_username",
+    "has_media", "fetched_at",
 ]
 REPLY_COLS = [
     "id", "parent_id", "root_id", "shortcode", "text", "links", "username", "user_id",
     "user_verified", "permalink", "timestamp", "like_count", "reply_count",
-    "media_type", "media_urls", "is_reply", "fetched_at",
+    "media_type", "media_urls", "is_reply", "reply_level", "reply_to_author_id",
+    "reply_to_author_username", "root_post_author_id", "root_post_author_username",
+    "fetched_at",
 ]
 
 
@@ -96,9 +109,34 @@ def _cell(v: Any) -> Any:
     return v
 
 
+INTEGER_COLS = {
+    "is_verified", "follower_count", "following_count", "is_private",
+    "is_threads_only_user", "like_count", "reply_count", "repost_count",
+    "quote_count", "reshare_count", "is_quote_post", "is_reply", "user_verified",
+    "has_media", "reply_level",
+}
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    expected = {
+        "profiles": PROFILE_COLS,
+        "posts": POST_COLS,
+        "replies": REPLY_COLS,
+    }
+    for table, cols in expected.items():
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for col in cols:
+            if col in existing:
+                continue
+            col_type = "INTEGER" if col in INTEGER_COLS else "TEXT"
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}")
+
+
 def connect(db_path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path))
     conn.executescript(SCHEMA)
+    _ensure_columns(conn)
+    conn.commit()
     return conn
 
 

@@ -237,12 +237,19 @@ def parse_post(d: dict) -> Post | None:
     reply_to = tpi.get("reply_to_author")
     if isinstance(reply_to, dict):
         p.is_reply = True
-        p.reply_to_id = as_str(reply_to.get("pk") or reply_to.get("id"))
+        p.reply_to_author_id = as_str(reply_to.get("pk") or reply_to.get("id"))
         p.reply_to_username = as_str(reply_to.get("username"))
+    p.reply_to_id = as_str(tpi.get("reply_to_post_id"))
     if tpi.get("is_reply"):
         p.is_reply = True
-    if not p.reply_to_id:
-        p.reply_to_id = as_str(tpi.get("reply_to_post_id"))
+    if p.reply_to_id or p.reply_to_author_id:
+        p.is_reply = True
+    p.reply_level = as_int(tpi.get("reply_level"))
+
+    root_author = tpi.get("root_post_author")
+    if isinstance(root_author, dict):
+        p.root_post_author_id = as_str(root_author.get("pk") or root_author.get("id"))
+        p.root_post_author_username = as_str(root_author.get("username"))
 
     if p.shortcode and p.username:
         p.permalink = post_url(p.username, p.shortcode)

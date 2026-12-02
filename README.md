@@ -27,8 +27,12 @@ uv run threads --help
 ```sh
 threads profile zuck                      # profile record
 threads profile zuck --posts -n 5         # recent posts
+threads profile zuck --replies -n 10      # replies by zuck across other posts
+threads profile zuck --replies --context -n 5 -o json
+threads profile zuck --activity -n 10     # posts + replies, newest first
 threads feed zuck -n 10 -o jsonl          # posts (jsonl when piped)
 threads post 'https://www.threads.com/@zuck/post/DgHQuRJm8lC'
+threads post 'https://www.threads.com/@zuck/post/DgHQuRJm8lC' --conversation -o json
 threads replies 'https://www.threads.com/@zuck/post/DgHQuRJm8lC' -n 20
 threads search "ai" --type top -n 10
 threads oembed 'https://www.threads.com/@zuck/post/DgHQuRJm8lC'
@@ -52,14 +56,15 @@ Output defaults to a table on a TTY and JSON Lines when piped.
 
 | Command | Description |
 | --- | --- |
-| `profile TARGET` | Full public profile (`--posts`, `--replies` for feeds) |
+| `profile TARGET` | Profile, or feeds via `--posts`, `--replies`, `--activity`, `--replies --context` |
 | `feed TARGET` | Alias for `profile TARGET --posts` |
-| `post TARGET` | One post (`--replies`, `--raw`) |
-| `replies TARGET` | Replies visible on a post page |
+| `post TARGET` | One post (`--replies`, `--conversation`, `--raw`) |
+| `replies TARGET` | Flat reply list visible on a post page |
 | `search QUERY` | Public keyword search (`--type top|recent`) |
 | `oembed URL` | Tokenless oEmbed via `graph.threads.com` |
 | `id INPUT` | Offline classifier for handle/URL/shortcode/pk (`-` = stdin) |
 | `db build/query` | SQLite snapshot of profiles/posts/replies |
+| `capabilities` | Machine-readable summary of commands and data notes |
 | `whoami` | Access mode, user agent, endpoints |
 | `config show|path` | Resolved config and XDG paths |
 | `cache dir|clear` | Inspect/clear the HTTP cache |
@@ -83,6 +88,14 @@ shortcode, or a numeric pk.
 
 - **Anonymous window only:** you see roughly the most recent posts/replies that
   the logged-out page embeds — there is no pagination without credentials.
+- **Conversation coverage is explicit:** `post --conversation` nests the replies
+  Threads exposes and reports `meta.coverage` as `partial` when the post's
+  source reply count is larger than the fetched set; it never claims a complete
+  thread.
+- **Reply context:** reply rows carry `reply_to_id` (the parent post/reply id),
+  `reply_to_author_*`, `reply_level`, and `root_post_author_*`. For profile
+  replies, `--context` fetches the parent post so agents can trace the
+  conversation without guessing.
 - **Public data only:** private accounts, login-walled content, and anything
   requiring authentication is unavailable (exit code 4).
 - **Search** returns roughly one page of results; `--type` is forwarded as the

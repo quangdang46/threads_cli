@@ -171,13 +171,21 @@ def test_parse_post_reply_and_quote_flags():
         pk="9",
         text_post_app_info={
             "is_reply": True,
+            "reply_to_post_id": "222",
+            "reply_level": 2,
             "reply_to_author": {"pk": "111", "username": "zuck"},
+            "root_post_author": {"pk": "333", "username": "root"},
             "share_info": {"quoted_post": {"pk": "555"}},
         },
     )
     p = ssr.parse_post(reply)
     assert p.is_reply
-    assert p.reply_to_id == "111"
+    assert p.reply_to_id == "222"
+    assert p.reply_to_author_id == "111"
+    assert p.reply_to_username == "zuck"
+    assert p.reply_level == 2
+    assert p.root_post_author_id == "333"
+    assert p.root_post_author_username == "root"
     assert p.is_quote_post
     assert p.quoted_post_id == "555"
 
@@ -212,7 +220,8 @@ def test_parse_post_page_main_and_replies():
     main = _post(pk="100", code="MainPost123")
     reply = _post(pk="200", code="ReplyPost12", text="a reply")
     reply["text_post_app_info"]["is_reply"] = True
-    reply["text_post_app_info"]["reply_to_author"] = {"pk": "100"}
+    reply["text_post_app_info"]["reply_to_post_id"] = "100"
+    reply["text_post_app_info"]["reply_to_author"] = {"pk": "100", "username": "zuck"}
     payload = {
         "require": [
             [

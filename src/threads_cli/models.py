@@ -83,7 +83,11 @@ class Post:
     quoted_post_id: str = ""
     is_reply: bool = False
     reply_to_id: str = ""
+    reply_to_author_id: str = ""
     reply_to_username: str = ""
+    reply_level: int = 0
+    root_post_author_id: str = ""
+    root_post_author_username: str = ""
     has_media: bool = False
     fetched_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
 
@@ -110,6 +114,11 @@ class Reply:
     media_type: str = ""
     media_urls: list[str] = field(default_factory=list)
     is_reply: bool = True
+    reply_level: int = 0
+    reply_to_author_id: str = ""
+    reply_to_author_username: str = ""
+    root_post_author_id: str = ""
+    root_post_author_username: str = ""
     fetched_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
 
     def to_dict(self) -> dict[str, Any]:
@@ -151,8 +160,8 @@ class OEmbedResult:
 def reply_from_post(post: Post, parent_id: str = "", root_id: str = "") -> Reply:
     return Reply(
         id=post.id,
-        parent_id=parent_id or root_id or post.reply_to_id,
-        root_id=root_id or post.id,
+        parent_id=parent_id or post.reply_to_id or root_id,
+        root_id=root_id or post.reply_to_id,
         shortcode=post.shortcode,
         text=post.text,
         links=post.links,
@@ -166,4 +175,58 @@ def reply_from_post(post: Post, parent_id: str = "", root_id: str = "") -> Reply
         media_type=post.media_type,
         media_urls=post.media_urls,
         is_reply=True,
+        reply_level=post.reply_level,
+        reply_to_author_id=post.reply_to_author_id,
+        reply_to_author_username=post.reply_to_username,
+        root_post_author_id=post.root_post_author_id,
+        root_post_author_username=post.root_post_author_username,
     )
+
+
+def build_conversation(post: Post, replies: list[Reply]) -> dict[str, Any]:
+    """Nest replies under their parent post/reply while preserving source order."""
+    post_data = post.to_dict()
+    nodes: dict[str, dict[str, Any]] = {}
+    ordered: list[dict[str, Any]] = []
+    for reply in replies:
+        data = reply.to_dict()
+        data["replies"] = []
+        nodes[reply.id] = data
+        ordered.append(data)
+
+    root_replies: list[dict[str, Any]] = []
+    for data in ordered:
+        parent_id = str(data.get("parent_id") or post.id)
+        parent = nodes.get(parent_id)
+        if parent is None:
+            if parent_id != post.id:
+                data["orphaned_parent_id"] = parent_id
+            root_replies.append(data)
+        else:
+            parent["replies"].append(data)
+
+    def set_depth(nodes_: list[dict[str, Any]], depth: int) -> None:
+        nonlocal max_depth
+        for node in nodes_:
+            node["depth"] = depth
+            max_depth = max(max_depth, depth)
+            set_depth(node["replies"], depth + 1)
+
+    max_depth = 0
+    set_depth(root_replies, 1)
+
+    source_reply_count = int(post.reply_count or 0)
+    fetched = len(replies)
+    coverage = "partial" if source_reply_count > fetched else ("unknown" if not source_reply_count else "complete")
+    return {
+        "type": "conversation",
+        "post": post_data,
+        "replies": root_replies,
+        "meta": {
+            "root_id": post.id,
+            "fetched_replies": fetched,
+            "source_reply_count": source_reply_count,
+            "coverage": coverage,
+            "max_depth": max_depth,
+        },
+    }

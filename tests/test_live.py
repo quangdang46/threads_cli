@@ -44,7 +44,9 @@ def test_live_post_replies():
         _allow_skip(e)
     assert post.shortcode == "DgHQuRJm8lC"
     assert replies, "expected at least one reply"
-    assert all(r.parent_id == post.id for r in replies)
+    reply_ids = {r.id for r in replies}
+    assert all(r.parent_id == post.id or r.parent_id in reply_ids for r in replies)
+    assert all(r.root_id == post.id for r in replies)
 
 
 @pytest.mark.slow
