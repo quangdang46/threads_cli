@@ -52,6 +52,16 @@ Global flags (before the subcommand): `-o/--output auto|table|json|jsonl|csv|tsv
 
 Output defaults to a table on a TTY and JSON Lines when piped.
 
+Errors always go to **stderr** with a non-zero exit code. With `-o json` or
+`-o jsonl`, the error is a structured envelope agents can parse:
+
+```json
+{"ok": false, "error": {"code": "NOT_FOUND", "message": "...", "exit_code": 3}}
+```
+
+`code` is one of `USAGE` (2), `NOT_FOUND` (3), `LOGIN_REQUIRED` (4),
+`RATE_LIMITED` (5), `NETWORK` (6), or `UNKNOWN` (1). stdout stays data-only.
+
 ## Commands
 
 | Command | Description |

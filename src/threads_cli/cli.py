@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import sys
 from pathlib import Path
 
@@ -33,13 +34,45 @@ REPLY_FIELDS = ["id", "parent_id", "root_id", "shortcode", "text", "username", "
 SEARCH_FIELDS = ["id", "query", "username", "text", "permalink", "timestamp", "media_type", "is_reply"]
 
 
+_ERROR_CODES = {
+    "UsageError": "USAGE",
+    "NotFoundError": "NOT_FOUND",
+    "LoginWallError": "LOGIN_REQUIRED",
+    "RateLimitError": "RATE_LIMITED",
+    "NetworkError": "NETWORK",
+}
+
+
+def _error_payload(e: ThreadsError) -> dict:
+    return {
+        "ok": False,
+        "error": {
+            "code": _ERROR_CODES.get(type(e).__name__, "UNKNOWN"),
+            "message": str(e),
+            "exit_code": e.exit_code,
+        },
+    }
+
+
 def _err(fn):
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
         except ThreadsError as e:
-            typer.secho(f"error: {e}", err=True, fg=typer.colors.RED)
+            ctx = next(
+                (
+                    a
+                    for a in (*args, *kwargs.values())
+                    if hasattr(a, "obj") and hasattr(a, "command")
+                ),
+                None,
+            )
+            fmt = ((ctx.obj or {}).get("output") if ctx else "") or "auto"
+            if fmt in ("json", "jsonl"):
+                typer.secho(json.dumps(_error_payload(e)), err=True)
+            else:
+                typer.secho(f"error: {e}", err=True, fg=typer.colors.RED)
             raise typer.Exit(e.exit_code) from e
 
     return wrapper
