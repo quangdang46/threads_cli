@@ -77,6 +77,40 @@ CREATE TABLE IF NOT EXISTS replies (
     root_post_author_username TEXT,
     fetched_at TEXT
 );
+CREATE TABLE IF NOT EXISTS reposts (
+    repost_id TEXT PRIMARY KEY,
+    repost_shortcode TEXT,
+    reposter_id TEXT,
+    reposted_by TEXT,
+    reposted_at TEXT,
+    id TEXT,
+    shortcode TEXT,
+    text TEXT,
+    media_type TEXT,
+    media_urls TEXT,
+    links TEXT,
+    permalink TEXT,
+    username TEXT,
+    user_id TEXT,
+    user_verified INTEGER,
+    timestamp TEXT,
+    like_count INTEGER,
+    reply_count INTEGER,
+    repost_count INTEGER,
+    quote_count INTEGER,
+    reshare_count INTEGER,
+    is_quote_post INTEGER,
+    is_reply INTEGER,
+    quoted_post_id TEXT,
+    reply_to_id TEXT,
+    reply_to_author_id TEXT,
+    reply_to_username TEXT,
+    reply_level INTEGER,
+    root_post_author_id TEXT,
+    root_post_author_username TEXT,
+    has_media INTEGER,
+    fetched_at TEXT
+);
 """
 
 PROFILE_COLS = [
@@ -99,6 +133,9 @@ REPLY_COLS = [
     "reply_to_author_username", "root_post_author_id", "root_post_author_username",
     "fetched_at",
 ]
+REPOST_COLS = [
+    "repost_id", "repost_shortcode", "reposter_id", "reposted_by", "reposted_at",
+] + POST_COLS
 
 
 def _cell(v: Any) -> Any:
@@ -122,6 +159,7 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         "profiles": PROFILE_COLS,
         "posts": POST_COLS,
         "replies": REPLY_COLS,
+        "reposts": REPOST_COLS,
     }
     for table, cols in expected.items():
         existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -186,6 +224,10 @@ class Store:
 
     def put_reply(self, reply) -> None:
         upsert(self.conn, "replies", REPLY_COLS, reply.to_dict())
+        self.conn.commit()
+
+    def put_repost(self, repost) -> None:
+        upsert(self.conn, "reposts", REPOST_COLS, repost.to_dict())
         self.conn.commit()
 
     def query(self, sql: str) -> tuple[list[str], list[tuple]]:

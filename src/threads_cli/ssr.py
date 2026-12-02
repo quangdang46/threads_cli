@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .identifiers import post_url, profile_url
-from .models import Post, Profile, SearchResult
+from .models import Post, Profile, Repost, SearchResult
 
 OG_RE1 = re.compile(r'<meta[^>]+property="og:([a-z_:]+)"[^>]+content="([^"]*)"')
 OG_RE2 = re.compile(r'<meta[^>]+content="([^"]*)"[^>]+property="og:([a-z_:]+)"')
@@ -396,6 +396,57 @@ def parse_posts_ssr(page: str) -> list[Post]:
                 seen.add(p.id)
                 posts.append(p)
     return posts
+
+
+def _reposted_original(post_raw: dict) -> dict | None:
+    """The original post embedded in a repost wrapper's share_info."""
+    tpi = post_raw.get("text_post_app_info")
+    if not isinstance(tpi, dict):
+        return None
+    share = tpi.get("share_info")
+    if not isinstance(share, dict):
+        return None
+    rp = share.get("reposted_post")
+    return rp if isinstance(rp, dict) else None
+
+
+def parse_reposts_ssr(page: str) -> list[Repost]:
+    """Repost history from /@handle/reposts.
+
+    Each thread_items entry is a wrapper post authored by the reposter; the
+    original post lives at text_post_app_info.share_info.reposted_post.
+    """
+    out: list[Repost] = []
+    seen: set[str] = set()
+    for block in json_blocks(page):
+        raws = collect_thread_items(block)
+        if not raws:
+            raws = collect_post_like(block)
+        for raw in raws:
+            original_raw = _reposted_original(raw)
+            if original_raw is None:
+                continue
+            post = parse_post(original_raw)
+            if post is None or not post.id:
+                continue
+            wrapper_user = raw.get("user") if isinstance(raw.get("user"), dict) else {}
+            reposter_username = as_str(wrapper_user.get("username"))
+            repost_id = as_str(raw.get("pk") or raw.get("id"))
+            dedupe_key = repost_id or f"{reposter_username}:{post.id}"
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            out.append(
+                Repost(
+                    repost_id=repost_id,
+                    repost_shortcode=as_str(raw.get("code")),
+                    reposter_id=as_str(wrapper_user.get("pk") or wrapper_user.get("id")),
+                    reposter_username=reposter_username,
+                    reposted_at=_ts(raw.get("taken_at")),
+                    post=post,
+                )
+            )
+    return out
 
 
 def parse_post_page(page: str) -> tuple[Post | None, list[Post]]:

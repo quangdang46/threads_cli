@@ -265,6 +265,75 @@ def test_parse_post_page_generic_fallback():
     assert m is not None and m.id == "300"
 
 
+# ── reposts ────────────────────────────────────────────────
+
+
+def _repost_wrapper(pk="900", code="WrapCode123", reposter="meta", original=None, **kw):
+    wrapper = _post(
+        pk=pk,
+        code=code,
+        user=_user(username=reposter, pk="999"),
+        caption=None,
+        media_type=18,
+        taken_at=1795500100,
+        text_post_app_info={
+            "share_info": {"reposted_post": original if original is not None else _post(pk="800", code="OrigCode123")},
+        },
+    )
+    wrapper.update(kw)
+    return wrapper
+
+
+def test_parse_reposts_ssr():
+    original = _post(
+        pk="800",
+        code="OrigCode123",
+        user=_user(username="zuck", pk="63055343223"),
+        caption={"text": "original post"},
+        like_count=1094,
+    )
+    wrapper = _repost_wrapper(original=original)
+    payload = {"data": {"mediaData": {"edges": [{"node": {"thread_items": [{"post": wrapper}]}}]}}}
+    reposts = ssr.parse_reposts_ssr(_page(_block(payload)))
+    assert len(reposts) == 1
+    r = reposts[0]
+    assert r.repost_id == "900"
+    assert r.repost_shortcode == "WrapCode123"
+    assert r.reposter_username == "meta"
+    assert r.reposted_at is not None
+    assert r.post.id == "800"
+    assert r.post.username == "zuck"
+    assert r.post.text == "original post"
+    assert r.post.like_count == 1094
+    assert r.post.permalink == "https://www.threads.com/@zuck/post/OrigCode123"
+
+    d = r.to_dict()
+    assert d["reposted_by"] == "meta"
+    assert d["username"] == "zuck"
+    assert d["id"] == "800"
+
+
+def test_parse_reposts_ssr_skips_non_reposts_and_dedupes():
+    plain = _post(pk="1", code="PlainPost1")
+    wrapper = _repost_wrapper()
+    payload = {
+        "data": {
+            "mediaData": {
+                "edges": [
+                    {"node": {"thread_items": [{"post": plain}, {"post": wrapper}, {"post": wrapper}]}},
+                    {"node": {"thread_items": [{"post": wrapper}]}},
+                ]
+            }
+        }
+    }
+    reposts = ssr.parse_reposts_ssr(_page(_block(payload)))
+    assert len(reposts) == 1
+
+
+def test_parse_reposts_ssr_empty():
+    assert ssr.parse_reposts_ssr(_page(_block({"data": {"items": []}}))) == []
+
+
 # ── search ─────────────────────────────────────────────────
 
 

@@ -32,6 +32,7 @@ PROFILE_FIELDS = ["id", "username", "name", "biography", "profile_pic_url", "fol
 POST_FIELDS = ["id", "shortcode", "text", "media_type", "permalink", "username", "timestamp", "like_count", "reply_count", "repost_count", "quote_count", "is_reply", "reply_to_id", "reply_to_author_id", "reply_to_username", "reply_level", "root_post_author_id", "root_post_author_username", "is_quote_post", "has_media"]
 REPLY_FIELDS = ["id", "parent_id", "root_id", "shortcode", "text", "username", "permalink", "timestamp", "like_count", "reply_count", "reply_level", "reply_to_author_id", "reply_to_author_username", "root_post_author_id", "root_post_author_username"]
 SEARCH_FIELDS = ["id", "query", "username", "text", "permalink", "timestamp", "media_type", "is_reply"]
+REPOST_FIELDS = ["repost_id", "reposted_by", "reposted_at", "id", "shortcode", "text", "username", "permalink", "timestamp", "like_count", "reply_count", "repost_count", "media_type", "has_media"]
 
 
 _ERROR_CODES = {
@@ -187,6 +188,7 @@ def profile(
     target: str = typer.Argument(..., help="handle, @handle or profile URL"),
     posts: bool = typer.Option(False, "--posts", help="stream recent posts instead"),
     replies: bool = typer.Option(False, "--replies", help="stream the profile replies feed"),
+    reposts: bool = typer.Option(False, "--reposts", help="stream the profile repost history"),
     activity: bool = typer.Option(False, "--activity", help="stream posts and replies together"),
     context: bool = typer.Option(False, "--context", help="with --replies, fetch each parent post"),
     limit: int | None = typer.Option(None, "-n", "--limit", help="max rows"),
@@ -207,6 +209,10 @@ def profile(
                 rows.append(data)
         rows.sort(key=lambda row: row.get("timestamp") or "", reverse=True)
         _emit(ctx, _limit(ctx, rows, limit), POST_FIELDS + ["activity_type"])
+        return
+    if reposts:
+        rows = client.profile_reposts(target)
+        _emit(ctx, (r.to_dict() for r in _limit(ctx, rows, limit)), REPOST_FIELDS)
         return
     if posts or replies:
         rows = list(_limit(ctx, client.profile_posts(target, limit=0, replies_only=replies), limit))
@@ -287,6 +293,22 @@ def replies(
     _emit(ctx, (r.to_dict() for r in _limit(ctx, rows, limit)), REPLY_FIELDS)
 
 
+@app.command("reposts")
+@_err
+def reposts_cmd(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="handle, @handle or profile URL"),
+    limit: int | None = typer.Option(None, "-n", "--limit", help="max reposts"),
+    out: str | None = typer.Option(None, "-o", "--output", help="output format"),
+):
+    """Posts the profile owner has reposted (original post + repost metadata)."""
+    client = _client(ctx)
+    if out:
+        ctx.obj["output"] = out
+    rows = client.profile_reposts(target)
+    _emit(ctx, (r.to_dict() for r in _limit(ctx, rows, limit)), REPOST_FIELDS)
+
+
 # ── search ─────────────────────────────────────────────────
 
 
@@ -364,6 +386,7 @@ def db_build(
     target: str = typer.Argument(..., help="profile or post target"),
     db: str = typer.Option(..., "--db", help="SQLite database path"),
     replies: bool = typer.Option(False, "--replies", help="also store replies"),
+    reposts: bool = typer.Option(False, "--reposts", help="also store repost history"),
     limit: int = typer.Option(0, "-n", "--limit", help="max posts/replies (0 = all)"),
 ):
     client = _client(ctx)
@@ -384,9 +407,18 @@ def db_build(
         if ident.kind == "profile":
             prof = client.profile(target)
             store.upsert(conn, "profiles", store.PROFILE_COLS, prof.to_dict())
+            n_reposts = 0
+            if reposts:
+                rows = client.profile_reposts(target, limit=limit)
+                n_reposts = store.insert_many(
+                    conn, "reposts", store.REPOST_COLS, (r.to_dict() for r in rows)
+                )
             posts = client.profile_posts(target, limit=limit, replies_only=replies)
             store.insert_many(conn, "posts", store.POST_COLS, (p.to_dict() for p in posts))
-            typer.echo(f"stored profile @{prof.username} + {len(posts)} {'replies' if replies else 'posts'} in {db}")
+            typer.echo(
+                f"stored profile @{prof.username} + {len(posts)} {'replies' if replies else 'posts'}"
+                f" + {n_reposts} reposts in {db}"
+            )
             return
         raise ThreadsError(f"cannot build db for {target!r}: not a profile or post", 2)
     finally:
@@ -430,6 +462,7 @@ def capabilities(
             "core_capabilities": {
                 "user_posts": "threads profile TARGET --posts",
                 "user_replies": "threads profile TARGET --replies",
+                "user_reposts": "threads reposts TARGET",
                 "user_activity": "threads profile TARGET --activity",
                 "reply_context": "threads profile TARGET --replies --context",
                 "post_conversation": "threads post TARGET --conversation",
@@ -440,6 +473,7 @@ def capabilities(
                 "Replies keep parent_id/root_id and reply context fields.",
                 "post --conversation reports coverage as partial when the source reply count exceeds fetched replies.",
                 "profile --replies --context attaches the parent post for each reply.",
+                "reposts TARGET lists the profile's repost history: original post fields plus repost_id/reposted_by/reposted_at.",
             ],
         },
     )

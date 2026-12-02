@@ -126,6 +126,38 @@ class Reply:
 
 
 @dataclass
+class Repost:
+    """A repost entry: the original post plus who reposted it and when.
+
+    Field names mirror Post for the original content (id/shortcode/text/
+    username/permalink/timestamp/engagement), with repost_* fields describing
+    the repost action itself.
+    """
+
+    repost_id: str = ""
+    repost_shortcode: str = ""
+    reposter_id: str = ""
+    reposter_username: str = ""
+    reposted_at: dt.datetime | None = None
+    post: Post = field(default_factory=Post)
+
+    def to_dict(self) -> dict[str, Any]:
+        data = self.post.to_dict()
+        data.update(
+            _clean(
+                {
+                    "repost_id": self.repost_id,
+                    "repost_shortcode": self.repost_shortcode,
+                    "reposter_id": self.reposter_id,
+                    "reposted_by": self.reposter_username,
+                    "reposted_at": self.reposted_at,
+                }
+            )
+        )
+        return data
+
+
+@dataclass
 class SearchResult:
     id: str = ""
     query: str = ""

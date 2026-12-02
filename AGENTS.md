@@ -23,6 +23,7 @@ Guidance for AI agents using `threads-cli` (`threads`).
 ```sh
 threads capabilities                                # machine-readable surface map
 threads profile <handle> --replies --context -o jsonl
+threads reposts <handle> -o jsonl                   # repost history (original post + reposted_by/at)
 threads post <permalink> --conversation -o json
 threads db build <handle> --db snap.db              # offline snapshot
 threads db query 'SELECT ...' --db snap.db -o json  # fully offline

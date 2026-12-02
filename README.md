@@ -43,6 +43,7 @@ the whole surface in one call. **Do not** scrape the TUI output — always pass
 threads capabilities                              # machine-readable surface map
 threads profile zuck -o json                      # one JSON doc per entity
 threads profile zuck --replies --context -n 5 -o jsonl   # streamable rows
+threads reposts meta -n 10 -o json                       # repost history of @meta
 threads post 'https://www.threads.com/@zuck/post/DgHQuRJm8lC' --conversation -o json
 threads db build zuck --db zuck.db                # offline SQLite snapshot
 threads db query 'SELECT username, text FROM posts LIMIT 5' --db zuck.db -o json
@@ -90,7 +91,7 @@ polite rate limit by default.
 | Capability | threads-cli | Threads API | Browser automation |
 |---|:---:|:---:|:---:|
 | No login / API token | ✅ | ❌ token required | ⚠️ often walled |
-| Profiles, posts, replies, search | ✅ | ⚠️ limited endpoints | ✅ |
+| Profiles, posts, replies, reposts, search | ✅ | ⚠️ limited endpoints | ✅ |
 | Structured output (JSON/JSONL/CSV) | ✅ 8 formats | ✅ JSON | ❌ you build it |
 | Reply context (`reply_to_*`, `--context`) | ✅ | ⚠️ | ❌ manual |
 | Offline SQLite snapshots (`db`) | ✅ | ❌ | ❌ |
@@ -105,6 +106,7 @@ threads profile zuck                        # profile record (table on TTY)
 threads profile zuck --posts -n 5           # recent posts
 threads profile zuck --replies -n 10        # replies by zuck across posts
 threads profile zuck --replies --context -n 5 -o json   # + parent post context
+threads profile zuck --reposts -n 10 -o jsonl           # repost history (alias: reposts zuck)
 threads profile zuck --activity -n 10       # posts + replies, newest first
 threads feed zuck -n 10 -o jsonl            # JSONL stream (auto when piped)
 threads post 'https://www.threads.com/@zuck/post/DgHQuRJm8lC'
@@ -148,6 +150,7 @@ and falls back to a git source build. Flags: `--method uv|pipx|pip`,
 | `feed TARGET` | Alias for `profile TARGET --posts` |
 | `post TARGET` | One post (`--replies`, `--conversation`, `--raw`) |
 | `replies TARGET` | Flat reply list visible on a post page |
+| `reposts TARGET` | Repost history: original post + `reposted_by`/`reposted_at` (also `profile --reposts`) |
 | `search QUERY` | Public keyword search (`--type top|recent`) |
 | `oembed URL` | Tokenless oEmbed via `graph.threads.com` |
 | `id INPUT` | Offline classifier for handle/URL/shortcode/pk (`-` = stdin) |
@@ -205,6 +208,10 @@ shortcode, or a numeric pk.
 - **Reply context:** reply rows carry `reply_to_id`, `reply_to_author_*`,
   `reply_level`, and `root_post_author_*`. For profile replies, `--context`
   fetches the parent post so agents can trace conversations without guessing.
+- **Repost history:** `reposts TARGET` reads `/@handle/reposts` and returns
+  each repost as the *original* post's fields (URL, author, text, media,
+  engagement) plus `repost_id`, `reposted_by`, and `reposted_at`. Like other
+  feeds it is limited to the anonymous window — there is no pagination.
 - **Public data only:** private accounts, login-walled content, and anything
   requiring authentication is unavailable (exit code 4).
 - **Search** returns roughly one page of results.

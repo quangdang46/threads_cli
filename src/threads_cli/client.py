@@ -31,6 +31,7 @@ from .models import (
     Post,
     Profile,
     Reply,
+    Repost,
     SearchResult,
     build_conversation,
     reply_from_post,
@@ -345,6 +346,13 @@ class Client:
 
     def profile_replies(self, target: str, limit: int = 0) -> list[Post]:
         return self.profile_posts(target, limit, replies_only=True)
+
+    def profile_reposts(self, target: str, limit: int = 0) -> list[Repost]:
+        """Posts the profile owner has reposted, newest first (anonymous window)."""
+        handle = self._handle_or_error(target)
+        page = self.get_html(f"{WEB_BASE}/@{handle}/reposts")
+        reposts = ssr.parse_reposts_ssr(page)
+        return reposts[:limit] if limit > 0 else reposts
 
 
 ThreadsClient = Client
